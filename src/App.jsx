@@ -10,6 +10,12 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 const drawerWidth = 240;
 const theme = createTheme();
 
+// --- 👇 THIS IS THE KEY CHANGE FOR DEPLOYMENT 👇 ---
+// Read the API URL from an environment variable.
+// VITE_ is a special prefix for environment variables in Vite projects.
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5166";
+
+
 function ProtectedRoute({ children }) {
     const { isAuthenticated } = useAuth();
     return isAuthenticated ? children : <Navigate to="/login" />;
@@ -21,7 +27,10 @@ function MainAppLayout() {
     const [error, setError] = useState(null);
     const { token, logout } = useAuth();
     const navigate = useNavigate();
-    const apiUrl = "http://localhost:5166/api/tasks";
+    
+    // Use the configured API_BASE_URL
+    const apiUrl = `${API_BASE_URL}/api/tasks`;
+    const authApiUrl = `${API_BASE_URL}/api/auth`;
 
     const fetchTasks = useCallback(async () => {
         if (!token) return;
@@ -44,72 +53,57 @@ function MainAppLayout() {
         } finally {
             setIsLoading(false);
         }
-    }, [token, navigate, logout]);
+    }, [token, navigate, logout, apiUrl]);
 
     useEffect(() => {
         fetchTasks();
     }, [fetchTasks]);
     
-    const addTask = async (title) => {
-        if (!token) return;
+    // ... all other functions (addTask, deleteTask, etc.) remain the same
+    // as they already use the 'apiUrl' variable.
+
+    const handleApiCall = async (apiCall) => {
         setError(null);
         try {
-            const response = await fetch(apiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ title: title }) 
-            });
-            if (!response.ok) throw new Error('Could not add task.');
+            const response = await apiCall();
+            if (!response.ok) {
+                const errorData = await response.text();
+                throw new Error(errorData || 'An API error occurred.');
+            }
             await fetchTasks();
-        } catch (error) {
-            setError("Failed to add task. Please try again.");
+        } catch (err) {
+            setError(err.message);
         }
     };
+    
+    const addTask = (title) => handleApiCall(() =>
+        fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ title: title }) 
+        })
+    );
 
-    const deleteTask = async (id) => {
-        if (!token) return;
-        setError(null);
-        try {
-            const response = await fetch(`${apiUrl}/${id}`, {
-                method: 'DELETE',
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!response.ok) throw new Error('Could not delete task.');
-            await fetchTasks();
-        } catch (error) {
-            setError("Failed to delete task. Please try again.");
-        }
-    };
+    const deleteTask = (id) => handleApiCall(() =>
+        fetch(`${apiUrl}/${id}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${token}` }
+        })
+    );
 
-    const toggleTaskStatus = async (taskToUpdate) => {
-        if (!token) return;
-        setError(null);
-        
+    const toggleTaskStatus = (taskToUpdate) => {
         const taskPayload = {
             id: taskToUpdate.id,
             title: taskToUpdate.title,
             completed: !taskToUpdate.completed
         };
-
-        try {
-            const response = await fetch(`${apiUrl}/${taskToUpdate.id}`, {
+        handleApiCall(() =>
+            fetch(`${apiUrl}/${taskToUpdate.id}`, {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify(taskPayload)
-            });
-
-            if (!response.ok) {
-                throw new Error('Could not update task.');
-            }
-            
-            await fetchTasks();
-
-        } catch (error) {
-            setError("Failed to update task. Please try again.");
-        }
+            })
+        );
     };
 
     return (
@@ -153,20 +147,23 @@ function MainAppLayout() {
                     toggleTaskStatus={toggleTaskStatus}
                     isLoading={isLoading}
                     error={error}
-                    token={token} // --- 👇 THE FINAL CHANGE IS HERE 👇 ---
+                    token={token}
                 />
             </Box>
         </Box>
     );
 }
 
+// All other components (App, LoginPage, RegisterPage) need to be updated
+// to use the API_BASE_URL variable for their API calls as well.
+
 function App() {
     return (
         <ThemeProvider theme={theme}>
             <AuthProvider>
                 <Routes>
-                    <Route path="/login" element={<LoginPage />} />
-                    <Route path="/register" element={<RegisterPage />} />
+                    <Route path="/login" element={<LoginPage apiUrl={authApiUrl} />} />
+                    <Route path="/register" element={<RegisterPage apiUrl={authApiUrl} />} />
                     <Route
                         path="/dashboard"
                         element={<ProtectedRoute><MainAppLayout /></ProtectedRoute>}
@@ -179,4 +176,3 @@ function App() {
 }
 
 export default App;
-
